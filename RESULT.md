@@ -11,3 +11,7 @@ The offline regression in `scripts/hub-smoke-home-exit-cleanup.test.mjs` passed.
 ## RQ-LOCUS18A111822Q8
 
 The job requires an uncommitted handoff. There is no job PR to enqueue. The regression is in `scripts/tests/dogfood-tmpdir.sh`. See [BRIDGE_NOTES.md](BRIDGE_NOTES.md) for verification.
+
+## RQ-LOCUS5A121023Q8
+
+The requested regression already landed in PR #1172 in `scripts/tests/dogfood-tmpdir.sh` and runs in `.github/workflows/ci.yml`. There is no job PR to enqueue. The offline case passed. This runner denies loopback TCP connections with `EPERM`, so the live HTTP cases in `scripts/dogfood-mt-tmpdir-containment.test.mjs` and `scripts/dogfood.test.mjs` failed. See [BRIDGE_NOTES.md](BRIDGE_NOTES.md) for verification.
