@@ -11,3 +11,7 @@ The offline regression in `scripts/hub-smoke-home-exit-cleanup.test.mjs` passed.
 ## RQ-LOCUS18A111822Q8
 
 The job requires an uncommitted handoff. There is no job PR to enqueue. The regression is in `scripts/tests/dogfood-tmpdir.sh`. See [BRIDGE_NOTES.md](BRIDGE_NOTES.md) for verification.
+
+## RQ-LOCUS6A121319Q8
+
+The job requires an uncommitted handoff, so there is no PR to enqueue. The change adds CI coverage in `.github/workflows/ci.yml` for the offline regression in `scripts/dogfood-home-tmpdir-containment.test.mjs`. The wrapper checks passed locally. Unix and loopback TCP socket restrictions prevented a green workspace run. See [BRIDGE_NOTES.md](BRIDGE_NOTES.md) for local verification.

@@ -302,27 +302,31 @@ test('a main dogfood home allocation failure stops before dogfood commands', (t)
   const root = mkdtempSync(join(tmpdir(), 'locus-dogfood-allocation-failure-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const calls = join(root, 'calls');
-  const scratch = join(root, 'scratch');
+  const scratch = join(root, 'scratch with spaces');
   mkdirSync(scratch);
 
-  const dogfood = fixture(root, `#!/bin/sh
-printf 'locus\\n' >> "$CALLS"
+  const unexpected = `#!/bin/sh
+printf '%s\\n' "\${0##*/}" >> "$CALLS"
+exit 92
+`;
+  const dogfood = fixture(root, unexpected, {
+    cargo: `#!/bin/sh
+printf 'cargo %s\\n' "$*" >> "$CALLS"
 exit 0
-`, {
+`,
+    jq: unexpected,
+    'locus-mcp': unexpected,
     mktemp: `#!/bin/sh
+test "$#" -eq 2 || exit 74
 printf 'mktemp %s %s\\n' "$1" "$2" >> "$CALLS"
 printf 'injected allocation failure\\n' >&2
 exit 73
 `,
-    mkdir: `#!/bin/sh
-printf 'mkdir\\n' >> "$CALLS"
-exit 0
-`,
+    mkdir: unexpected,
   });
-  const result = spawnSync('bash', [dogfood], {
+  const result = spawnSync('/bin/bash', [dogfood], {
     cwd: root,
-    env: { ...process.env, HOME: root, TMPDIR: scratch, CALLS: calls,
-      DOGFOOD_USE_REAL_HOME: '0', DOGFOOD_SELF_TEST: '0',
+    env: { HOME: root, PATH: '/usr/bin:/bin', TMPDIR: scratch, CALLS: calls,
       LOCUS_CONTROL_CAPABILITY: 'offline-test' },
     encoding: 'utf8',
     timeout: 10000,
@@ -332,8 +336,9 @@ exit 0
   assert.equal(result.signal, null);
   assert.equal(result.status, 73, 'the allocation failure must stop the script');
   assert.match(result.stderr, /injected allocation failure/);
-  assert.equal(readFileSync(calls, 'utf8'), `mktemp -d ${scratch}/locus-dogfood.XXXXXX\n`,
-    'only the main allocation may run; no project or Locus command may follow');
+  assert.equal(readFileSync(calls, 'utf8'),
+    `cargo build -q -p locus-cli -p locus-mcp\nmktemp -d ${scratch}/locus-dogfood.XXXXXX\n`,
+    'the main allocation must fail before any dogfood setup or probe commands run');
   assert.doesNotMatch(result.stdout, /isolated LOCUS_HOME|DOGFOOD READY/);
   assert.deepEqual(readdirSync(scratch), []);
 });
