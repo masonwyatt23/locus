@@ -19,20 +19,25 @@ jq() { : > "$SMOKE_COMMAND_MARKER"; return 1; }
   return { BASH_ENV: guard, SMOKE_COMMAND_MARKER: marker };
 }
 
-test('failure creating SMOKE_ERR recursively cleans both previously created directories', (t) => {
+test('failure creating SMOKE_ERR exits before writing a capture and cleans both temporary directories', (t) => {
   const root = mkdtempSync('/tmp/lhs-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = join(root, 'bin');
   const scratch = join(root, 'temporary resources with spaces');
   const record = join(root, 'created');
   const failureObserved = join(root, 'error-file-allocation-failed');
+  const inheritedErrorFile = join(root, 'unrelated error file');
+  const errorTemplate = 'locus-hub-smoke-err.XXXXXX';
+  const templateFile = join(scratch, errorTemplate);
   mkdirSync(bin);
   mkdirSync(scratch);
   writeFileSync(join(scratch, 'keep'), 'sentinel');
+  writeFileSync(inheritedErrorFile, 'inherited path sentinel');
+  writeFileSync(templateFile, 'literal template sentinel');
   const guard = smokeCommandGuard(root);
   writeFileSync(join(bin, 'mktemp'), `#!/usr/bin/env bash
 case "$*" in
-  "$TMPDIR"/locus-hub-smoke-err.XXXXXX)
+  "$TMPDIR"/${errorTemplate})
     count=0
     while IFS= read -r path; do
       [[ -f "$path/nested/payload" ]] || exit 72
@@ -50,9 +55,12 @@ printf '%s\\n' "$path" >> "$MKTEMP_RECORD"
 printf '%s\\n' "$path"
 `, { mode: 0o755 });
   const result = spawnSync('bash', [script], {
+    cwd: root,
     env: { ...process.env, ...guard, TMPDIR: scratch, PATH: `${bin}:${process.env.PATH}`,
+      SMOKE_ERR: inheritedErrorFile,
       REAL_MKTEMP: realMktemp, MKTEMP_RECORD: record, FAILURE_OBSERVED: failureObserved },
     encoding: 'utf8',
+    timeout: 15_000,
   });
 
   assert.equal(result.error, undefined);
@@ -69,8 +77,10 @@ printf '%s\\n' "$path"
     assert.ok(paths[index].slice(scratch.length + 1).startsWith(prefix));
     assert.equal(existsSync(paths[index]), false, `${prefix} must be removed`);
   }
-  assert.deepEqual(readdirSync(scratch), ['keep']);
+  assert.deepEqual(readdirSync(scratch).sort(), ['keep', errorTemplate]);
   assert.equal(readFileSync(join(scratch, 'keep'), 'utf8'), 'sentinel');
+  assert.equal(readFileSync(templateFile, 'utf8'), 'literal template sentinel');
+  assert.equal(readFileSync(inheritedErrorFile, 'utf8'), 'inherited path sentinel');
 });
 
 test('pin failure removes the used temporary error file', (t) => {
