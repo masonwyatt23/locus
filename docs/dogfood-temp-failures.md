@@ -17,3 +17,11 @@ These are failure paths, not automatic recovery. Correct the temporary parent
 and start a new run if appropriate. Probe roots and the main home have separate
 cleanup lifecycles after successful allocation; see [probe cleanup](dogfood-probe-cleanup.md)
 and the [temporary-directory reference](dogfood-temp-prefix-reference.md).
+
+Two additional creation-failure shapes of the multi-tenant allocation are
+regression-tested offline by
+[`scripts/tests/dogfood-tmpdir.sh`](../scripts/tests/dogfood-tmpdir.sh)
+without invoking Locus: an allocator missing from `PATH`, and a supplied
+root that is a regular file. In both cases the probe stops before probe
+setup, its diagnostic keeps the allocator failure, and the root keeps
+exactly the sentinel it held before the run.

@@ -223,3 +223,106 @@ grep -Fxq 'injected multi-tenant mktemp failure' "$test_root/mt-allocation-error
   || fail "multi-tenant probe changed the directory named by the failed allocator"
 printf 'PASS: multi-tenant probe reports allocation failure and stops\n'
 EOF
+
+# An empty PATH proves the allocator itself can be absent. The probe must
+# report the failed allocation before invoking any later probe operation,
+# and the supplied root must keep exactly the sentinel it held beforehand.
+# No external binary runs in this check: the synthetic control capability
+# skips the sourcing line that would derive one, and the assertions below
+# use shell builtins because the minimal PATH resolves nothing.
+EMPTYBIN="$TEST_ROOT/empty bin"
+mkdir -p "$EMPTYBIN"
+MT_MISSING="$TEST_ROOT/mt missing"
+mkdir -p "$MT_MISSING"
+printf 'keep' > "$MT_MISSING/sentinel"
+
+env -i PATH="$EMPTYBIN" HOME="$TEST_ROOT/home" TMPDIR="$MT_MISSING" \
+    LOCUS_CONTROL_CAPABILITY=synthetic \
+    /bin/bash -s -- "$ROOT/scripts/dogfood.sh" "$TEST_ROOT/mt-missing" <<'EOF'
+# The empty PATH makes the sourcing line's dirname unresolvable. A pure-shell
+# substitute keeps the source quiet; the probe never uses dirname, and the
+# checks below make the missing mktemp binary the failure under test.
+dirname() {
+  local path="${1:-.}"
+  path="${path%/}"
+  if [[ "$path" == */* ]]; then printf '%s\n' "${path%/*}"; else printf '\n'; fi
+}
+source "$1"
+marker="$2"
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+unexpected() {
+  printf '%s\n' "$1" >> "$marker.calls"
+  return 91
+}
+cd() { unexpected cd; }
+mkdir() { unexpected mkdir; }
+touch() { unexpected touch; }
+rm() { unexpected rm; }
+locus() { unexpected locus; }
+curl() { unexpected curl; }
+MCP_BIN=unexpected
+
+status=0
+mt_grant_probe >/dev/null 2>"$marker.error" || status=$?
+[[ ! -e "$marker.calls" ]] \
+  || fail "multi-tenant probe continued after the allocator was missing: $(<"$marker.calls")"
+[[ "$status" == 1 ]] || fail "multi-tenant probe did not report the missing allocator (status=$status)"
+error="$(<"$marker.error")"
+[[ "$error" == *mktemp* ]] \
+  || fail "multi-tenant allocation diagnostic lost the allocator name"
+[[ "$error" == *"command not found"* ]] \
+  || fail "multi-tenant allocation diagnostic lost the failure reason"
+shopt -s nullglob dotglob
+entries=("$TMPDIR"/*)
+[[ ${#entries[@]} -eq 1 && "${entries[0]##*/}" == sentinel ]] \
+  || fail "multi-tenant probe changed the temporary directory: $(printf '%s ' "${entries[@]}")"
+[[ "$(<"$TMPDIR/sentinel")" == keep ]] \
+  || fail "multi-tenant probe changed the sentinel content"
+printf 'PASS: multi-tenant probe stops cleanly when the allocator is missing\n'
+EOF
+
+# A supplied allocation root that is a regular file makes the allocator fail
+# with Not a directory. The probe must record the single attempted template,
+# stop before probe setup, and leave the file byte-for-byte intact.
+FILE_ROOT="$TEST_ROOT/file root"
+printf 'keep' > "$FILE_ROOT"
+
+env -i PATH="$PATH" HOME="$TEST_ROOT/home" TMPDIR="$FILE_ROOT" \
+    /bin/bash -s -- "$ROOT/scripts/dogfood.sh" "$TEST_ROOT/mt-notdir" <<'EOF'
+source "$1"
+marker="$2"
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+mktemp() {
+  printf '%s\n' "$@" >> "$marker.args"
+  command mktemp "$@"
+}
+unexpected() {
+  printf '%s\n' "$1" >> "$marker.calls"
+  return 91
+}
+cd() { unexpected cd; }
+mkdir() { unexpected mkdir; }
+touch() { unexpected touch; }
+rm() { unexpected rm; }
+locus() { unexpected locus; }
+curl() { unexpected curl; }
+MCP_BIN=unexpected
+
+status=0
+mt_grant_probe >/dev/null 2>"$marker.error" || status=$?
+expected_args="$(printf '%s\n' -d "$TMPDIR/locus-mt-dogfood.XXXXXX")"
+[[ "$(cat "$marker.args")" == "$expected_args" ]] \
+  || fail "expected one multi-tenant allocation beneath the supplied root"
+[[ "$status" == 1 ]] || fail "multi-tenant probe did not report the failed allocation (status=$status)"
+[[ ! -e "$marker.calls" ]] \
+  || fail "multi-tenant probe continued after allocation failed: $(cat "$marker.calls")"
+grep -Fq 'mktemp' "$marker.error" \
+  || fail "multi-tenant allocation diagnostic was lost"
+grep -Fq 'Not a directory' "$marker.error" \
+  || fail "multi-tenant allocation diagnostic lost the failure reason"
+[[ -f "$TMPDIR" && "$(cat "$TMPDIR")" == keep ]] \
+  || fail "multi-tenant probe changed the file it was told to allocate beneath"
+printf 'PASS: multi-tenant probe stops when the allocation root is a file\n'
+EOF
