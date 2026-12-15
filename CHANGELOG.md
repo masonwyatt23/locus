@@ -26,6 +26,7 @@ parsed.
   operator's autopin and client settings. The finding's fix line names the file
   and the one command to re-check: `locus doctor`. Doctor also no longer
   performs a redundant extra `config.toml` read per run.
+  ([#1155](https://github.com/ashlrai/locus/pull/1155)).
 - `locus adapter trust list`, `locus binding show` and `locus setup` now print a
   `schema` id with `--json`, and `setup --print --json` uses it too
   ([#974](https://github.com/ashlrai/locus/pull/974)).
@@ -250,8 +251,15 @@ parsed.
   job, and `scripts/fast-check.sh` skips `cargo test` unless
   `LOCUS_FAST_CHECK_TESTS=1`
   ([#1159](https://github.com/ashlrai/locus/pull/1159)). Dependabot's grouped
-  GitHub Actions update refreshed the pinned action SHAs
-  ([#1095](https://github.com/ashlrai/locus/pull/1095)).
+  GitHub Actions updates refreshed the pinned action SHAs
+  ([#1095](https://github.com/ashlrai/locus/pull/1095),
+  [#1166](https://github.com/ashlrai/locus/pull/1166),
+  [#1189](https://github.com/ashlrai/locus/pull/1189)). CI also runs
+  the shell-script cleanup tests
+  (`e2e-home-failure`, `e2e-workspace-*`, `e2e-security-*`,
+  `hub-integration-stubbed-cleanup`, `hub-smoke-*` and
+  `scripts/tests/hub-integration-first-mktemp.sh`), and `scripts/e2e.sh` now
+  stops with a clear error when it cannot create its temporary security home.
 - Tests only, no behavior change: `fleet-outcomes` unit tests, `--json` error
   envelope, isolation, session-budget, `inherit_env` and gateway base URL
   coverage, README command-list checks, and temp-directory, cleanup and
