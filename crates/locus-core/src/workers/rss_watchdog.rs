@@ -1,7 +1,10 @@
 //! Child-owned RSS supervision. Diagnostics never include child output or identity.
 use super::ProcessGuard;
 use crate::error::{LocusError, Result};
-#[cfg(any(not(any(target_os = "linux", target_os = "macos")), test))]
+#[cfg(any(
+    not(any(target_os = "linux", target_os = "macos", windows)),
+    all(test, unix)
+))]
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
@@ -117,7 +120,35 @@ fn resident_bytes(pid: u32) -> std::io::Result<u64> {
         }
         Ok(unsafe { info.assume_init() }.pti_resident_size)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+        };
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: OpenProcess returns null on error or a valid handle closed below.
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut counters = PROCESS_MEMORY_COUNTERS {
+            cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: handle is open with PROCESS_QUERY_LIMITED_INFORMATION and counters
+        // is a valid, properly sized PROCESS_MEMORY_COUNTERS buffer.
+        let ok = unsafe { K32GetProcessMemoryInfo(handle, &mut counters, counters.cb) };
+        let err = (ok == 0).then(std::io::Error::last_os_error);
+        unsafe { CloseHandle(handle) };
+        if let Some(err) = err {
+            return Err(err);
+        }
+        Ok(counters.WorkingSetSize as u64)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         // Only RSS for this PID, never command arguments or environment.
         let output = Command::new("/bin/ps")

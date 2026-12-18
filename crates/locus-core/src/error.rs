@@ -232,13 +232,16 @@ mod tests {
             LocusError::damaged_state("x", Path::new("/p"), None, Some(&cut), "fix").to_string();
         assert!(err.contains("is cut off"), "{err}");
 
-        let io = std::io::Error::from_raw_os_error(13);
+        #[cfg(unix)]
+        let (code, expected) = (libc::EACCES, "could not be read: Permission denied;");
+        #[cfg(windows)]
+        let (code, expected) = (5, "could not be read: Access is denied.;");
+        #[cfg(not(any(unix, windows)))]
+        let (code, expected) = (13, "could not be read:");
+        let io = std::io::Error::from_raw_os_error(code);
         let err =
             LocusError::damaged_state("x", Path::new("/p"), Some(&io), None, "fix").to_string();
-        assert!(
-            err.contains("could not be read: Permission denied;"),
-            "{err}"
-        );
+        assert!(err.contains(expected), "{err}");
         assert!(!err.contains("os error"), "{err}");
     }
 

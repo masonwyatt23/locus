@@ -1963,17 +1963,22 @@ mod windows_tests {
     use tempfile::tempdir;
 
     #[test]
-    fn execution_authority_fails_closed_without_native_peer_authenticated_pipe() {
+    fn execution_authority_issues_validates_and_fails_closed_on_mismatch() {
         let dir = tempdir().unwrap();
-        let error = issue(
+        let digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let anchor = issue(dir.path(), "ses_windows", "active", digest).unwrap();
+        assert!(endpoint_path(dir.path()).exists());
+        validate(dir.path(), &anchor, "ses_windows", "active", digest).unwrap();
+        let mismatch = validate(
             dir.path(),
+            &anchor,
             "ses_windows",
             "active",
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         )
         .unwrap_err();
-        assert!(matches!(error, LocusError::AuthorityAnchorUnavailable(_)));
-        assert!(!endpoint_path(dir.path()).exists());
+        assert!(matches!(mismatch, LocusError::AuthorityAnchorMismatch));
+        let _ = retire_for_test(dir.path());
     }
 
     #[test]
@@ -4005,6 +4010,7 @@ mod platform {
     pub struct Connection {
         handle: OwnedHandle,
         role: Role,
+        poisoned: bool,
     }
 
     fn unavailable<T>(message: impl Into<String>) -> Result<T> {
@@ -4183,6 +4189,7 @@ mod platform {
         Ok(Some(Connection {
             handle: instance,
             role: Role::Server,
+            poisoned: false,
         }))
     }
 
@@ -4226,6 +4233,7 @@ mod platform {
                 return Ok(Connection {
                     handle: owned(handle, "authority pipe connect")?,
                     role: Role::Client,
+                    poisoned: false,
                 });
             }
             let error = unsafe { GetLastError() };
@@ -4278,12 +4286,22 @@ mod platform {
         limit: usize,
         timeout: Duration,
     ) -> Result<Vec<u8>> {
+        if connection.poisoned {
+            return unavailable("authority message was empty, incomplete, or oversized");
+        }
         let deadline = Instant::now() + timeout;
         let mut message = Vec::new();
         loop {
-            let ready = available(connection)?;
+            let ready = match available(connection) {
+                Ok(ready) => ready,
+                Err(error) => {
+                    connection.poisoned = true;
+                    return Err(error);
+                }
+            };
             if ready == 0 {
                 if Instant::now() >= deadline {
+                    connection.poisoned = true;
                     return unavailable("authority message read timed out");
                 }
                 thread::sleep(POLL_INTERVAL);
@@ -4304,18 +4322,21 @@ mod platform {
                 )
             };
             if ok == 0 || read == 0 {
+                connection.poisoned = true;
                 return unavailable("authority message was empty, incomplete, or oversized");
             }
             chunk.truncate(read as usize);
             if let Some(end) = chunk.iter().position(|byte| *byte == b'\n') {
                 message.extend_from_slice(&chunk[..end]);
                 if message.len() + 1 > limit {
+                    connection.poisoned = true;
                     return unavailable("authority message was empty, incomplete, or oversized");
                 }
                 return Ok(message);
             }
             message.extend_from_slice(&chunk);
             if message.len() >= limit {
+                connection.poisoned = true;
                 return unavailable("authority message was empty, incomplete, or oversized");
             }
         }

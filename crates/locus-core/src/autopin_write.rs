@@ -10,27 +10,52 @@ use std::{fs, path::Path};
 /// `Ok(None)` when absent.
 pub(crate) fn read_locus_toml_nofollow(file: &Path) -> Result<Option<(String, fs::Permissions)>> {
     use std::io::Read;
+    let symlink_err = || {
+        LocusError::msg(format!(
+            "{} is a symlink; refusing to write through it — \
+             Locus never follows `.locus.toml` symlinks; replace it with a regular file or remove it, \
+             then re-run `locus workspace --default <alias>`",
+            file.display()
+        ))
+    };
+    let not_regular_err = || {
+        LocusError::msg(format!(
+            "{} is not a regular file; refusing to write it — \
+             remove or move it aside, then re-run `locus workspace --default <alias>`",
+            file.display()
+        ))
+    };
     let mut f = match crate::fs_atomic::open_read_nofollow(file) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         #[cfg(unix)]
-        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
-            return Err(LocusError::msg(format!(
-                "{} is a symlink; refusing to write through it — \
-                 Locus never follows `.locus.toml` symlinks; replace it with a regular file or remove it, \
-                 then re-run `locus workspace --default <alias>`",
-                file.display()
-            )))
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Err(symlink_err()),
+        #[cfg(windows)]
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            // Opening a directory (or directory symlink) without
+            // FILE_FLAG_BACKUP_SEMANTICS fails with ERROR_ACCESS_DENIED on Windows.
+            if let Ok(meta) = fs::symlink_metadata(file) {
+                if meta.file_type().is_symlink() {
+                    return Err(symlink_err());
+                }
+                if !meta.file_type().is_file() {
+                    return Err(not_regular_err());
+                }
+            }
+            return Err(e.into());
         }
         Err(e) => return Err(e.into()),
     };
     let metadata = f.metadata()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x0000_0400 != 0 {
+            return Err(symlink_err());
+        }
+    }
     if !metadata.is_file() {
-        return Err(LocusError::msg(format!(
-            "{} is not a regular file; refusing to write it — \
-             remove or move it aside, then re-run `locus workspace --default <alias>`",
-            file.display()
-        )));
+        return Err(not_regular_err());
     }
     let mut text = String::new();
     f.read_to_string(&mut text)?;

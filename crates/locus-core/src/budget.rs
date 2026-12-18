@@ -211,7 +211,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
         fs::create_dir_all(dir.path().join("budgets")).unwrap();
-        let path = dir.path().join("budgets").join("ses_bad.json");
+        let path = state_path(&store, "ses_bad");
         fs::write(&path, "{ not json").unwrap();
         let err = charge(&store, &cfg(Some(5), None), "ses_bad", Utc::now())
             .unwrap_err()

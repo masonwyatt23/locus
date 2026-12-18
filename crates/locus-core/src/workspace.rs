@@ -268,7 +268,8 @@ require_pin = true
 
         let err = find_workspace(&nested).unwrap_err().to_string();
         assert!(err.contains("workspace policy malformed"));
-        assert!(err.contains("apps/.locus.toml"));
+        let expected_rel = Path::new("apps").join(".locus.toml").display().to_string();
+        assert!(err.contains(&expected_rel), "{err}");
         assert!(!err.contains("personal"));
     }
 
@@ -395,7 +396,8 @@ require_pin = true
 
         let err = find_workspace(&nested).unwrap_err().to_string();
         assert!(err.contains("workspace policy malformed"));
-        assert!(err.contains("apps/.locus.toml"));
+        let expected_rel = Path::new("apps").join(".locus.toml").display().to_string();
+        assert!(err.contains(&expected_rel), "{err}");
         assert!(!err.contains("personal"));
     }
 

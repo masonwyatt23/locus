@@ -738,10 +738,16 @@ mod tests {
             "/tmp/w".into(),
             &key,
         );
+        let abs_session = std::env::temp_dir().join("locus").join("session.json");
+        let abs_parent = std::env::temp_dir()
+            .join("locus")
+            .join("..")
+            .join("session.json");
         for bad in [
             Path::new("relative/session.json"),
             Path::new("/tmp/../etc/passwd"),
             Path::new("/tmp/locus/../session.json"),
+            abs_parent.as_path(),
             Path::new("foo/bar"),
         ] {
             assert!(
@@ -754,15 +760,12 @@ mod tests {
         }
         assert!(s.backing.is_none());
 
-        s.set_backing(
-            SessionBackingType::Active,
-            Path::new("/tmp/locus/session.json"),
-        )
-        .unwrap();
+        s.set_backing(SessionBackingType::Active, &abs_session)
+            .unwrap();
         let backing = s.backing.as_ref().unwrap();
         assert_eq!(backing.version, SESSION_BACKING_VERSION);
         assert_eq!(backing.backing_type, SessionBackingType::Active);
-        assert_eq!(backing.canonical_path, "/tmp/locus/session.json");
+        assert_eq!(backing.canonical_path, abs_session.display().to_string());
         assert_eq!(backing.file_name, "session.json");
     }
 
@@ -780,47 +783,31 @@ mod tests {
             "/tmp/w".into(),
             &key,
         );
+        let abs_session = std::env::temp_dir().join("locus").join("session.json");
+        let abs_other = std::env::temp_dir().join("locus").join("other.json");
         assert!(matches!(
-            s.verify_backing(
-                SessionBackingType::Active,
-                Path::new("/tmp/locus/session.json")
-            ),
+            s.verify_backing(SessionBackingType::Active, &abs_session),
             Err(LocusError::InvalidSeal)
         ));
 
-        s.set_backing(
-            SessionBackingType::Active,
-            Path::new("/tmp/locus/session.json"),
-        )
-        .unwrap();
-        s.verify_backing(
-            SessionBackingType::Active,
-            Path::new("/tmp/locus/session.json"),
-        )
-        .unwrap();
+        s.set_backing(SessionBackingType::Active, &abs_session)
+            .unwrap();
+        s.verify_backing(SessionBackingType::Active, &abs_session)
+            .unwrap();
 
         assert!(matches!(
-            s.verify_backing(
-                SessionBackingType::Run,
-                Path::new("/tmp/locus/session.json")
-            ),
+            s.verify_backing(SessionBackingType::Run, &abs_session),
             Err(LocusError::InvalidSeal)
         ));
         assert!(matches!(
-            s.verify_backing(
-                SessionBackingType::Active,
-                Path::new("/tmp/locus/other.json")
-            ),
+            s.verify_backing(SessionBackingType::Active, &abs_other),
             Err(LocusError::InvalidSeal)
         ));
 
         // Path string matches but file_name was tampered after set.
         s.backing.as_mut().unwrap().file_name = "tampered.json".into();
         assert!(matches!(
-            s.verify_backing(
-                SessionBackingType::Active,
-                Path::new("/tmp/locus/session.json")
-            ),
+            s.verify_backing(SessionBackingType::Active, &abs_session),
             Err(LocusError::InvalidSeal)
         ));
     }

@@ -920,11 +920,42 @@ fn atomic_rename_noreplace(source: &Path, target: &Path) -> std::io::Result<()> 
     }
 }
 
+#[cfg(windows)]
+fn atomic_rename_noreplace(source: &Path, target: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+    fn encode_wide(path: &Path) -> std::io::Result<Vec<u16>> {
+        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+        if wide.contains(&0) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "path contains interior NUL",
+            ));
+        }
+        wide.push(0);
+        Ok(wide)
+    }
+
+    let source = encode_wide(source)?;
+    let target = encode_wide(target)?;
+    // SAFETY: both buffers are NUL-terminated UTF-16 strings owned for the call.
+    // dwFlags = 0 omits MOVEFILE_REPLACE_EXISTING and MOVEFILE_COPY_ALLOWED so the
+    // rename stays on one volume and fails without overwriting an existing target.
+    let ok = unsafe { MoveFileExW(source.as_ptr(), target.as_ptr(), 0) };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 #[cfg(not(any(
     target_os = "macos",
     target_os = "ios",
     target_os = "linux",
-    target_os = "android"
+    target_os = "android",
+    windows
 )))]
 fn atomic_rename_noreplace(_source: &Path, _target: &Path) -> std::io::Result<()> {
     Err(std::io::Error::new(

@@ -472,7 +472,8 @@ while True:
     /// Spawn the mock, or `None` when python3 is unavailable.
     fn spawn(mode: &str) -> Option<(ProcessGuard, McpStdioClient)> {
         let child = Command::new("python3")
-            .args(["-u", "-c", MOCK, mode])
+            .args(["-X", "utf8", "-u", "-c", MOCK, mode])
+            .env("PYTHONUTF8", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

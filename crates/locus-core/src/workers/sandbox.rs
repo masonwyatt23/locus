@@ -852,7 +852,7 @@ mod tests {
         #[cfg(unix)]
         crate::test_support::write_executable_script(&executable, "#!/bin/sh\nexit 0\n", 0o755);
         #[cfg(not(unix))]
-        fs::write(&executable, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::write(&executable, "custom-mcp-binary\n").unwrap();
         let backend = dir.path().join("sandbox-exec");
         fs::write(&backend, "backend").unwrap();
         (dir, worker_home, work_dir, executable, backend)
@@ -910,7 +910,9 @@ mod tests {
         assert!(profile.contains("(system-network)"));
         assert!(profile.contains("(allow network-outbound (remote tcp) (remote udp))"));
         assert!(!profile.contains("network-inbound"));
-        assert!(profile.contains(&worker_home.canonicalize().unwrap().display().to_string()));
+        assert!(profile.contains(&seatbelt_escape(
+            &worker_home.canonicalize().unwrap().display().to_string()
+        )));
         assert!(!profile.contains("(allow default)"));
         assert!(!profile.contains("daemon.key"));
     }
@@ -1002,10 +1004,12 @@ mod tests {
         assert_eq!(spawn.program, canonical.display().to_string());
         assert_eq!(spawn.args, custom_args);
         assert!(spawn.path.ends_with(&restricted_worker_path()));
-        assert!(spawn
-            .path
-            .split(':')
-            .any(|part| part == canonical.parent().unwrap().display().to_string()));
+        let dir = canonical.parent().unwrap().display().to_string();
+        assert!(
+            spawn.path.starts_with(&format!("{dir}:")) || spawn.path.contains(&format!(":{dir}:")),
+            "{}",
+            spawn.path
+        );
     }
 
     #[test]
@@ -1232,18 +1236,28 @@ mod tests {
         );
         assert_eq!(spawn.args[2], canonical.display().to_string());
         assert_eq!(&spawn.args[3..], custom_args.as_slice());
-        assert!(spawn
-            .path
-            .split(':')
-            .any(|part| part == canonical.parent().unwrap().display().to_string()));
+        let dir = canonical.parent().unwrap().display().to_string();
+        assert!(
+            spawn.path.starts_with(&format!("{dir}:")) || spawn.path.contains(&format!(":{dir}:")),
+            "{}",
+            spawn.path
+        );
         let profile = &spawn.args[1];
         assert!(profile.contains(&format!(
             "(subpath \"{}\")",
-            canonical.parent().unwrap().display()
+            seatbelt_escape(&canonical.parent().unwrap().display().to_string())
         )));
         assert!(!profile.contains(&format!(
             "(subpath \"{}\")",
-            canonical.parent().unwrap().parent().unwrap().display()
+            seatbelt_escape(
+                &canonical
+                    .parent()
+                    .unwrap()
+                    .parent()
+                    .unwrap()
+                    .display()
+                    .to_string()
+            )
         )));
     }
 
